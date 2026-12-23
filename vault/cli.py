@@ -1,13 +1,14 @@
 import logging
 import os
-import sys
 from pathlib import Path
+
 import typer
-from vault.crypto import encrypt_file, decrypt_file
+
+from vault.crypto import decrypt_file, encrypt_file
 from vault.env import parse_env_file
-from vault.gitcrypt import store_key, load_key, unlock_repo, list_keys
-from vault.track import init_db, sync_tracking, get_audit_logs
-from vault.workspace import find_workspace
+from vault.gitcrypt import list_keys, load_key, store_key, unlock_repo
+from vault.track import get_audit_logs, init_db, sync_tracking
+from vault.workspace import WorkspaceConfig, WorkspaceConfigError, find_workspace
 
 # Configure logging
 logging.basicConfig(
@@ -32,15 +33,25 @@ app.add_typer(gitcrypt_app, name="gitcrypt")
 app.add_typer(track_app, name="track")
 
 
+def workspace_or_exit(required: bool = True) -> WorkspaceConfig | None:
+    try:
+        ws = find_workspace()
+    except WorkspaceConfigError as exc:
+        typer.echo(f"❌ Workspace configuration error: {exc}", err=True)
+        raise typer.Exit(1) from exc
+    if required and not ws:
+        typer.echo("❌ No workspace found (missing .workspace.json)", err=True)
+        raise typer.Exit(1)
+    return ws
+
+
 # --- File Encryption Commands (Backwards Compatible) ---
 
 
 @app.command()
 def encrypt(
     filepath: str = typer.Argument(..., help="File to encrypt"),
-    password: str = typer.Option(
-        ..., prompt=True, hide_input=True, help="Encryption password"
-    ),
+    password: str = typer.Option(..., prompt=True, hide_input=True, help="Encryption password"),
 ):
     """Encrypt a file with a password."""
     try:
@@ -54,15 +65,13 @@ def encrypt(
 
     except Exception as e:
         typer.echo(f"❌ Encryption failed: {e}", err=True)
-        raise typer.Exit(1)
+        raise typer.Exit(1) from e
 
 
 @app.command()
 def decrypt(
     encrypted_path: str = typer.Argument(..., help="Encrypted file"),
-    password: str = typer.Option(
-        ..., prompt=True, hide_input=True, help="Decryption password"
-    ),
+    password: str = typer.Option(..., prompt=True, hide_input=True, help="Decryption password"),
     output: str = typer.Option(
         None, "--output", "-o", help="Output file (default: remove .encrypted)"
     ),
@@ -86,18 +95,16 @@ def decrypt(
 
     except ValueError as e:
         typer.echo(f"❌ {e}", err=True)
-        raise typer.Exit(1)
+        raise typer.Exit(1) from e
     except Exception as e:
         typer.echo(f"❌ Decryption failed: {e}", err=True)
-        raise typer.Exit(1)
+        raise typer.Exit(1) from e
 
 
 # --- Envrun Command ---
 
 
-@app.command(
-    context_settings={"allow_extra_args": True, "ignore_unknown_options": True}
-)
+@app.command(context_settings={"allow_extra_args": True, "ignore_unknown_options": True})
 def envrun(
     ctx: typer.Context,
     tpl_file: str = typer.Argument(..., help="Template or .env file to resolve"),
@@ -119,24 +126,24 @@ def envrun(
         )
         raise typer.Exit(1)
 
-    ws = find_workspace()
+    ws = workspace_or_exit(required=False)
     try:
         resolved = parse_env_file(tpl_path, ws=ws)
     except Exception as e:
         typer.echo(f"❌ envrun resolution failed: {e}", err=True)
-        raise typer.Exit(1)
+        raise typer.Exit(1) from e
 
     new_env = os.environ.copy()
     new_env.update(resolved)
 
     try:
         os.execvpe(cmd_args[0], cmd_args, new_env)
-    except FileNotFoundError:
+    except FileNotFoundError as e:
         typer.echo(f"❌ Command not found: {cmd_args[0]}", err=True)
-        raise typer.Exit(127)
+        raise typer.Exit(127) from e
     except Exception as e:
         typer.echo(f"❌ Failed to exec command: {e}", err=True)
-        raise typer.Exit(1)
+        raise typer.Exit(1) from e
 
 
 # --- gitcrypt Subcommands ---
@@ -144,25 +151,15 @@ def envrun(
 
 @gitcrypt_app.command("store")
 def gitcrypt_store(
-    repo_slug: str = typer.Argument(
-        ..., help="Repository slug (e.g. devarts-business)"
-    ),
-    key_file: str = typer.Option(
-        None, "--key-file", "-k", help="Path to .git-crypt.key file"
-    ),
+    repo_slug: str = typer.Argument(..., help="Repository slug (e.g. devarts-business)"),
+    key_file: str = typer.Option(None, "--key-file", "-k", help="Path to .git-crypt.key file"),
 ):
     """Store git-crypt symmetric key in macOS Keychain."""
-    ws = find_workspace()
+    ws = workspace_or_exit()
     if key_file:
         kpath = Path(key_file)
     elif ws:
-        kpath = (
-            ws.store_dir
-            / "projects"
-            / repo_slug
-            / "secrets"
-            / f"{repo_slug}.git-crypt.key"
-        )
+        kpath = ws.store_dir / "projects" / repo_slug / "secrets" / f"{repo_slug}.git-crypt.key"
     else:
         typer.echo("❌ Key file not specified and workspace config not found", err=True)
         raise typer.Exit(1)
@@ -172,28 +169,20 @@ def gitcrypt_store(
         typer.echo(f"✓ Stored {repo_slug}.git-crypt.key in Keychain")
     except Exception as e:
         typer.echo(f"❌ Failed to store key: {e}", err=True)
-        raise typer.Exit(1)
+        raise typer.Exit(1) from e
 
 
 @gitcrypt_app.command("load")
 def gitcrypt_load(
     repo_slug: str = typer.Argument(..., help="Repository slug"),
-    out_file: str = typer.Option(
-        None, "--out-file", "-o", help="Path to write .git-crypt.key"
-    ),
+    out_file: str = typer.Option(None, "--out-file", "-o", help="Path to write .git-crypt.key"),
 ):
     """Retrieve and decode git-crypt key from macOS Keychain."""
-    ws = find_workspace()
+    ws = workspace_or_exit()
     if out_file:
         opath = Path(out_file)
     elif ws:
-        opath = (
-            ws.store_dir
-            / "projects"
-            / repo_slug
-            / "secrets"
-            / f"{repo_slug}.git-crypt.key"
-        )
+        opath = ws.store_dir / "projects" / repo_slug / "secrets" / f"{repo_slug}.git-crypt.key"
     else:
         typer.echo("❌ Out file not specified and workspace config not found", err=True)
         raise typer.Exit(1)
@@ -203,7 +192,7 @@ def gitcrypt_load(
         typer.echo(f"✓ Loaded key to {opath}")
     except Exception as e:
         typer.echo(f"❌ Failed to load key: {e}", err=True)
-        raise typer.Exit(1)
+        raise typer.Exit(1) from e
 
 
 @gitcrypt_app.command("unlock")
@@ -212,7 +201,7 @@ def gitcrypt_unlock(
     repo_dir: str = typer.Option(None, "--repo-dir", "-d", help="Path to repository"),
 ):
     """Unlock a git-crypt repository using Keychain key."""
-    ws = find_workspace()
+    ws = workspace_or_exit()
     if repo_dir:
         rpath = Path(repo_dir)
     elif ws:
@@ -225,20 +214,20 @@ def gitcrypt_unlock(
         typer.echo(f"✓ Unlocked {rpath}")
     except Exception as e:
         typer.echo(f"❌ Failed to unlock: {e}", err=True)
-        raise typer.Exit(1)
+        raise typer.Exit(1) from e
 
 
 @gitcrypt_app.command("list")
 def gitcrypt_list():
     """List git-crypt keys stored in Keychain."""
-    ws = find_workspace()
+    ws = workspace_or_exit()
     try:
         keys = list_keys(ws=ws)
         for k in keys:
             typer.echo(k)
     except Exception as e:
         typer.echo(f"❌ Failed to list keys: {e}", err=True)
-        raise typer.Exit(1)
+        raise typer.Exit(1) from e
 
 
 # --- track Subcommands ---
@@ -247,7 +236,7 @@ def gitcrypt_list():
 @track_app.command("init")
 def track_init():
     """Initialize SQLite tracking database."""
-    ws = find_workspace()
+    ws = workspace_or_exit()
     if not ws:
         typer.echo("❌ No workspace found (missing .workspace.json)", err=True)
         raise typer.Exit(1)
@@ -256,13 +245,13 @@ def track_init():
         typer.echo(f"✓ Initialized {ws.vault_db}")
     except Exception as e:
         typer.echo(f"❌ Failed to init database: {e}", err=True)
-        raise typer.Exit(1)
+        raise typer.Exit(1) from e
 
 
 @track_app.command("sync")
 def track_sync():
     """Sync secret references and record value-hash changes."""
-    ws = find_workspace()
+    ws = workspace_or_exit()
     if not ws:
         typer.echo("❌ No workspace found (missing .workspace.json)", err=True)
         raise typer.Exit(1)
@@ -271,13 +260,13 @@ def track_sync():
         typer.echo(f"✓ Synced {count} secrets -> {ws.vault_db}")
     except Exception as e:
         typer.echo(f"❌ Failed to sync: {e}", err=True)
-        raise typer.Exit(1)
+        raise typer.Exit(1) from e
 
 
 @track_app.command("audit")
 def track_audit(limit: int = typer.Option(20, "--limit", "-n", help="Number of rows")):
     """View recent secret resolution audit log entries."""
-    ws = find_workspace()
+    ws = workspace_or_exit()
     if not ws:
         typer.echo("❌ No workspace found (missing .workspace.json)", err=True)
         raise typer.Exit(1)
@@ -292,7 +281,7 @@ def track_audit(limit: int = typer.Option(20, "--limit", "-n", help="Number of r
             typer.echo(f"{at:<20} {actor:<10} {key:<25} {ref}")
     except Exception as e:
         typer.echo(f"❌ Failed to query audit log: {e}", err=True)
-        raise typer.Exit(1)
+        raise typer.Exit(1) from e
 
 
 if __name__ == "__main__":

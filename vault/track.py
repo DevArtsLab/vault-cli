@@ -1,8 +1,48 @@
+import base64
 import hashlib
+import hmac
+import secrets
 import sqlite3
 from pathlib import Path
-from vault.env import get_keychain_password
+
+from vault.env import KeychainError, get_keychain_password, set_keychain_password
 from vault.workspace import WorkspaceConfig
+
+TRACKING_HMAC_ACCOUNT = "value-hmac-key"
+
+
+def tracking_hmac_service(ws: WorkspaceConfig) -> str:
+    return f"{ws.vault_org}-tracking"
+
+
+def get_tracking_hmac_key(ws: WorkspaceConfig) -> bytes:
+    service = tracking_hmac_service(ws)
+    try:
+        encoded = get_keychain_password(service, TRACKING_HMAC_ACCOUNT)
+    except KeychainError:
+        encoded = base64.b64encode(secrets.token_bytes(32)).decode("ascii")
+        set_keychain_password(
+            service,
+            TRACKING_HMAC_ACCOUNT,
+            encoded,
+            comment="vault tracking HMAC key",
+        )
+
+    try:
+        key = base64.b64decode(encoded.encode("ascii"), validate=True)
+    except (ValueError, UnicodeEncodeError) as exc:
+        raise RuntimeError(
+            f"Invalid tracking HMAC key in Keychain: {service}/{TRACKING_HMAC_ACCOUNT}"
+        ) from exc
+    if len(key) < 32:
+        raise RuntimeError(
+            f"Tracking HMAC key too short in Keychain: {service}/{TRACKING_HMAC_ACCOUNT}"
+        )
+    return key
+
+
+def value_digest(value: str, key: bytes) -> str:
+    return hmac.new(key, value.encode("utf-8"), hashlib.sha256).hexdigest()
 
 
 def init_db(db_path: Path) -> None:
@@ -23,6 +63,7 @@ def sync_tracking(ws: WorkspaceConfig) -> int:
     init_db(ws.vault_db)
     synced_count = 0
     org = ws.vault_org
+    hmac_key = get_tracking_hmac_key(ws)
 
     with sqlite3.connect(ws.vault_db) as conn:
         cur = conn.cursor()
@@ -61,19 +102,19 @@ def sync_tracking(ws: WorkspaceConfig) -> int:
                 line = line.strip()
                 if not line or line.startswith("#") or "=" not in line:
                     continue
-                k, ref = line.split("=", 1)
-                k = k.strip()
+                key, ref = line.split("=", 1)
+                key = key.strip()
                 ref = ref.strip()
                 if not ref.startswith("keychain://"):
                     continue
 
                 cur.execute(
                     "INSERT OR IGNORE INTO secret_refs(env_id, key, ref) VALUES(?, ?, ?)",
-                    (env_id, k, ref),
+                    (env_id, key, ref),
                 )
                 cur.execute(
                     "SELECT id FROM secret_refs WHERE env_id=? AND key=?",
-                    (env_id, k),
+                    (env_id, key),
                 )
                 ref_id = cur.fetchone()[0]
 
@@ -83,20 +124,20 @@ def sync_tracking(ws: WorkspaceConfig) -> int:
                 svc, acct = rest.split("/", 1)
                 try:
                     val = get_keychain_password(svc, acct)
-                    val_hash = hashlib.sha256(val.encode("utf-8")).hexdigest()
-                    cur.execute(
-                        "SELECT value_sha256 FROM secret_versions WHERE ref_id=? ORDER BY seen_at DESC LIMIT 1",
-                        (ref_id,),
-                    )
-                    last_row = cur.fetchone()
-                    if not last_row or last_row[0] != val_hash:
-                        cur.execute(
-                            "INSERT INTO secret_versions(ref_id, value_sha256) VALUES(?, ?)",
-                            (ref_id, val_hash),
-                        )
-                    synced_count += 1
-                except Exception:
+                except KeychainError:
                     continue
+                val_hash = value_digest(val, hmac_key)
+                cur.execute(
+                    "SELECT value_sha256 FROM secret_versions WHERE ref_id=? ORDER BY id DESC LIMIT 1",
+                    (ref_id,),
+                )
+                last_row = cur.fetchone()
+                if not last_row or last_row[0] != val_hash:
+                    cur.execute(
+                        "INSERT INTO secret_versions(ref_id, value_sha256) VALUES(?, ?)",
+                        (ref_id, val_hash),
+                    )
+                synced_count += 1
 
         store_dir = ws.store_dir
         for entity in ["projects", "orgs", "consultants", "_shared"]:
@@ -106,14 +147,17 @@ def sync_tracking(ws: WorkspaceConfig) -> int:
             for owner_dir in entity_dir.iterdir():
                 if not owner_dir.is_dir():
                     continue
-                ed = owner_dir / ws.env_sub
-                if not ed.is_dir():
+                env_dir = owner_dir / ws.env_sub
+                if not env_dir.is_dir():
                     continue
-                for f in ed.glob(".env.local"):
-                    scan_file(owner_dir.name, f)
-                for f in ed.glob("*.env.tpl"):
-                    target_slug = f.stem if entity == "_shared" else owner_dir.name
-                    scan_file(target_slug, f)
+                for file_path in env_dir.glob(".env.local"):
+                    scan_file(owner_dir.name, file_path)
+                for file_path in env_dir.glob("*.env.tpl"):
+                    if entity == "_shared":
+                        target_slug = file_path.name[: -len(".env.tpl")]
+                    else:
+                        target_slug = owner_dir.name
+                    scan_file(target_slug, file_path)
 
     return synced_count
 

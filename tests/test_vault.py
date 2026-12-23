@@ -1,9 +1,11 @@
 import tempfile
 import unittest
 from pathlib import Path
+
 from typer.testing import CliRunner
+
 from vault.cli import app
-from vault.crypto import encrypt_file, decrypt_file
+from vault.crypto import decrypt_file, encrypt_file
 from vault.env import parse_env_file
 
 runner = CliRunner()
@@ -28,9 +30,7 @@ class TestVault(unittest.TestCase):
             test_file.write_text("cli test data", encoding="utf-8")
             password = "testpassword123"
 
-            res_enc = runner.invoke(
-                app, ["encrypt", str(test_file), "--password", password]
-            )
+            res_enc = runner.invoke(app, ["encrypt", str(test_file), "--password", password])
             self.assertEqual(res_enc.exit_code, 0)
             enc_file = Path(tmpdir) / "data.txt.encrypted"
             self.assertTrue(enc_file.is_file())

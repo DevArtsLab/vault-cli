@@ -1,11 +1,11 @@
 import base64
-import os
 import re
 import subprocess
 import tempfile
 from pathlib import Path
+
 from vault.env import get_keychain_password, set_keychain_password
-from vault.workspace import WorkspaceConfig, find_workspace
+from vault.workspace import WorkspaceConfig
 
 
 def gitcrypt_service(ws: WorkspaceConfig | None = None) -> str:
@@ -17,9 +17,7 @@ def gitcrypt_account(repo_slug: str) -> str:
     return f"{repo_slug}.git-crypt.key"
 
 
-def store_key(
-    repo_slug: str, key_file: Path, ws: WorkspaceConfig | None = None
-) -> None:
+def store_key(repo_slug: str, key_file: Path, ws: WorkspaceConfig | None = None) -> None:
     if not key_file.is_file():
         raise FileNotFoundError(f"Key file not found: {key_file}")
     content = key_file.read_bytes()
@@ -39,9 +37,7 @@ def load_key(repo_slug: str, out_file: Path, ws: WorkspaceConfig | None = None) 
     out_file.chmod(0o600)
 
 
-def unlock_repo(
-    repo_slug: str, target_dir: Path, ws: WorkspaceConfig | None = None
-) -> None:
+def unlock_repo(repo_slug: str, target_dir: Path, ws: WorkspaceConfig | None = None) -> None:
     if not (target_dir / ".git").is_dir():
         raise ValueError(f"Not a git repo: {target_dir}")
     service = gitcrypt_service(ws)

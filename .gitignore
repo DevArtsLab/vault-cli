@@ -75,7 +75,6 @@ target/
 ipython_config.py
 
 # pyenv
-.python-version
 
 # pipenv
 Pipfile.lock

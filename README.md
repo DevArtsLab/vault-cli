@@ -7,16 +7,22 @@ Part of the DevArts Lab `vault` architecture. Integrates with macOS Keychain (`<
 ## Features
 
 - 🔐 **File Encryption**: Fernet (AES-128-CBC) with PBKDF2-SHA256 key derivation (480,000 iterations).
-- 🚀 **Environment Runner (`envrun`)**: Resolves `keychain://<service>/<account>` references and executes target commands.
+- 🚀 **Environment Runner (`envrun`)**: Resolves `keychain://<service>/<account>` and `op://` references, then executes target commands.
 - 🔑 **Git-Crypt Keychain Sync (`gitcrypt`)**: Stores and loads `.git-crypt.key` files directly to/from macOS Keychain and unlocks repositories.
-- 📊 **Audit & Sync (`track`)**: Audits secret resolution history and tracks value-hash updates in `<store>/vault.db`.
+- 📊 **Audit & Sync (`track`)**: Audits secret resolution history and tracks keyed HMAC-SHA256 value digests in `<store>/vault.db`.
 
 ## Installation
 
 ```bash
 cd ~/projects/devartslab/vault-cli
-pip install -e .
+make install
 ```
+
+## Workspace Configuration
+
+`vault-cli` resolves the workspace through the nearest `.workspace.json` and requires `<store>/vault.conf`.
+The config must define `VAULT_ORG`; missing or malformed config fails closed instead of falling back to another org namespace.
+Tracking digests use a random HMAC key stored in macOS Keychain at `<org>-tracking/value-hmac-key`.
 
 ## Usage
 
@@ -77,6 +83,7 @@ vault track audit --limit 20
 ## Verification
 
 ```bash
+make install
 make check
 make test
 ```

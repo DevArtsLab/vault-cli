@@ -1,8 +1,14 @@
-.PHONY: check test
+.PHONY: install check test validate
+
+install:
+	uv sync
 
 check:
-	python -m black --check vault tests
-	python -m compileall -q vault tests
+	.venv/bin/ruff check vault tests
+	.venv/bin/ruff format --check vault tests
+	.venv/bin/python -m compileall -q vault tests
 
 test:
-	.venv/bin/python -m unittest discover -s tests
+	.venv/bin/python -m pytest
+
+validate: check test

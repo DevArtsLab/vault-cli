@@ -1,10 +1,12 @@
 import binascii
+import contextlib
 import os
 import re
 import shutil
 import sqlite3
 import subprocess
 from pathlib import Path
+
 from vault.workspace import WorkspaceConfig
 
 
@@ -22,13 +24,9 @@ def get_keychain_password(service: str, account: str) -> str:
     if re.fullmatch(r"^[0-9a-fA-F]+$", val) and len(val) % 2 == 0:
         gcmd = ["security", "find-generic-password", "-s", service, "-a", account, "-g"]
         gproc = subprocess.run(gcmd, text=True, capture_output=True, check=False)
-        if "password: 0x" in (gproc.stderr or "") or "password: 0x" in (
-            gproc.stdout or ""
-        ):
-            try:
+        if "password: 0x" in (gproc.stderr or "") or "password: 0x" in (gproc.stdout or ""):
+            with contextlib.suppress(Exception):
                 val = binascii.unhexlify(val).decode("utf-8", "surrogateescape")
-            except Exception:
-                pass
     return val
 
 
@@ -50,9 +48,18 @@ def set_keychain_password(
     ]
     proc = subprocess.run(cmd, text=True, capture_output=True, check=False)
     if proc.returncode != 0:
-        raise KeychainError(
-            f"Failed to store password in keychain: {proc.stderr.strip()}"
-        )
+        raise KeychainError(f"Failed to store password in keychain: {proc.stderr.strip()}")
+
+
+def read_op_reference(ref: str) -> str:
+    parts = ref[len("op://") :].split("/")
+    if len(parts) < 3 or any(not part for part in parts[:3]):
+        raise ValueError(f"Malformed 1Password ref: {ref}")
+
+    proc = subprocess.run(["op", "read", ref], text=True, capture_output=True, check=False)
+    if proc.returncode != 0:
+        raise RuntimeError(f"1Password CLI could not read ref: {ref}")
+    return proc.stdout.rstrip("\r\n")
 
 
 def resolve_ref(
@@ -63,22 +70,21 @@ def resolve_ref(
         if "/" not in rest:
             raise ValueError(f"Malformed keychain ref: {ref}")
         service, account = rest.split("/", 1)
+        if not service or not account:
+            raise ValueError(f"Malformed keychain ref: {ref}")
         val = get_keychain_password(service, account)
         if ws and ws.vault_db.is_file():
-            try:
+            with contextlib.suppress(Exception):
                 log_audit(ws.vault_db, tpl_path, key_name, ref)
-            except Exception:
-                pass
         return val
     elif ref.startswith("op://"):
         if not shutil.which("op"):
             raise RuntimeError(f"1Password CLI 'op' not installed for ref: {ref}")
+        val = read_op_reference(ref)
         if ws and ws.vault_db.is_file():
-            try:
+            with contextlib.suppress(Exception):
                 log_audit(ws.vault_db, tpl_path, key_name, ref)
-            except Exception:
-                pass
-        return ref
+        return val
     return ref
 
 
@@ -102,7 +108,5 @@ def parse_env_file(tpl_path: Path, ws: WorkspaceConfig | None = None) -> dict[st
             k, ref = line.split("=", 1)
             k = k.strip()
             ref = ref.strip()
-            resolved_env[k] = resolve_ref(
-                ref, ws=ws, tpl_path=str(tpl_path), key_name=k
-            )
+            resolved_env[k] = resolve_ref(ref, ws=ws, tpl_path=str(tpl_path), key_name=k)
     return resolved_env
