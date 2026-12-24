@@ -213,9 +213,10 @@ def test_repointed_ref_creates_distinct_source_binding(monkeypatch, tmp_path):
 
 def test_tracking_parses_quoted_refs_like_envrun(monkeypatch, tmp_path):
     ws = make_workspace_config(tmp_path)
+    quote = '"'
     add_project_template(
         ws,
-        content='API_KEY="keychain://service/account"\n',
+        content=f"API_KEY={quote}keychain://service/account{quote}\n",
     )
     mock_hmac_key(monkeypatch)
     mock_secret_lookup(monkeypatch, {("service", "account"): "secret-value"})

@@ -16,7 +16,7 @@ class TestVault(unittest.TestCase):
         with tempfile.TemporaryDirectory() as tmpdir:
             test_file = Path(tmpdir) / "secret.txt"
             test_file.write_text("hello vault world", encoding="utf-8")
-            password = "testpassword123"
+            password = "example-password"
 
             enc_path = encrypt_file(str(test_file), password)
             self.assertTrue(Path(enc_path).is_file())
@@ -28,7 +28,7 @@ class TestVault(unittest.TestCase):
         with tempfile.TemporaryDirectory() as tmpdir:
             test_file = Path(tmpdir) / "data.txt"
             test_file.write_text("cli test data", encoding="utf-8")
-            password = "testpassword123"
+            password = "example-password"
 
             res_enc = runner.invoke(app, ["encrypt", str(test_file), "--password", password])
             self.assertEqual(res_enc.exit_code, 0)

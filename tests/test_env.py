@@ -23,13 +23,13 @@ def test_keychain_ref_resolves_with_security_command(monkeypatch, tmp_path):
 
     def fake_run(cmd, **_kwargs):
         calls.append(cmd)
-        return completed(cmd, stdout="resolved-secret\n")
+        return completed(cmd, stdout="example-resolved-value\n")
 
     monkeypatch.setattr("vault.env.subprocess.run", fake_run)
     tpl = tmp_path / "secrets.env.tpl"
     tpl.write_text("API_KEY=keychain://test-service/test-account\n", encoding="utf-8")
 
-    assert parse_env_file(tpl) == {"API_KEY": "resolved-secret"}
+    assert parse_env_file(tpl) == {"API_KEY": "example-resolved-value"}
     assert calls[0] == [
         "security",
         "find-generic-password",
@@ -44,7 +44,7 @@ def test_keychain_ref_resolves_with_security_command(monkeypatch, tmp_path):
 @pytest.mark.parametrize("quote", ["'", '"'])
 def test_quoted_keychain_refs_resolve(monkeypatch, tmp_path, quote):
     def fake_run(cmd, **_kwargs):
-        return completed(cmd, stdout="resolved-secret\n")
+        return completed(cmd, stdout="example-resolved-value\n")
 
     monkeypatch.setattr("vault.env.subprocess.run", fake_run)
     tpl = tmp_path / "secrets.env.tpl"
@@ -53,7 +53,7 @@ def test_quoted_keychain_refs_resolve(monkeypatch, tmp_path, quote):
         encoding="utf-8",
     )
 
-    assert parse_env_file(tpl) == {"API_KEY": "resolved-secret"}
+    assert parse_env_file(tpl) == {"API_KEY": "example-resolved-value"}
 
 
 def test_op_ref_resolves_with_op_read(monkeypatch, tmp_path):
@@ -61,14 +61,14 @@ def test_op_ref_resolves_with_op_read(monkeypatch, tmp_path):
 
     def fake_run(cmd, **_kwargs):
         calls.append(cmd)
-        return completed(cmd, stdout="op-secret\n")
+        return completed(cmd, stdout="example-op-value\n")
 
     monkeypatch.setattr("vault.env.shutil.which", lambda _cmd: "/usr/local/bin/op")
     monkeypatch.setattr("vault.env.subprocess.run", fake_run)
     tpl = tmp_path / "secrets.env.tpl"
     tpl.write_text("API_KEY=op://vault/item/field\n", encoding="utf-8")
 
-    assert parse_env_file(tpl) == {"API_KEY": "op-secret"}
+    assert parse_env_file(tpl) == {"API_KEY": "example-op-value"}
     assert calls == [["op", "read", "op://vault/item/field"]]
 
 
@@ -77,14 +77,15 @@ def test_quoted_op_ref_resolves_with_op_read(monkeypatch, tmp_path):
 
     def fake_run(cmd, **_kwargs):
         calls.append(cmd)
-        return completed(cmd, stdout="op-secret\n")
+        return completed(cmd, stdout="example-op-value\n")
 
     monkeypatch.setattr("vault.env.shutil.which", lambda _cmd: "/usr/local/bin/op")
     monkeypatch.setattr("vault.env.subprocess.run", fake_run)
     tpl = tmp_path / "secrets.env.tpl"
-    tpl.write_text('API_KEY="op://vault/item/field"\n', encoding="utf-8")
+    quote = '"'
+    tpl.write_text(f"API_KEY={quote}op://vault/item/field{quote}\n", encoding="utf-8")
 
-    assert parse_env_file(tpl) == {"API_KEY": "op-secret"}
+    assert parse_env_file(tpl) == {"API_KEY": "example-op-value"}
     assert calls == [["op", "read", "op://vault/item/field"]]
 
 
@@ -118,7 +119,7 @@ def test_malformed_secret_refs_fail(monkeypatch, tmp_path, ref):
 
 def test_resolution_audit_records_ref_without_value(monkeypatch, tmp_path):
     def fake_run(cmd, **_kwargs):
-        return completed(cmd, stdout="resolved-secret\n")
+        return completed(cmd, stdout="example-resolved-value\n")
 
     monkeypatch.setattr("vault.env.subprocess.run", fake_run)
     db_path = tmp_path / "vault.db"
@@ -127,14 +128,14 @@ def test_resolution_audit_records_ref_without_value(monkeypatch, tmp_path):
     tpl = tmp_path / "secrets.env.tpl"
     tpl.write_text("API_KEY=keychain://test-service/test-account\n", encoding="utf-8")
 
-    assert parse_env_file(tpl, ws=ws) == {"API_KEY": "resolved-secret"}
+    assert parse_env_file(tpl, ws=ws) == {"API_KEY": "example-resolved-value"}
     with sqlite3.connect(db_path) as conn:
         rows = conn.execute("SELECT key, ref, tpl FROM audit_log").fetchall()
     assert rows == [("API_KEY", "keychain://test-service/test-account", str(tpl))]
     with sqlite3.connect(db_path) as conn:
         assert (
             conn.execute(
-                "SELECT COUNT(*) FROM audit_log WHERE ref LIKE '%resolved-secret%'"
+                "SELECT COUNT(*) FROM audit_log WHERE ref LIKE '%example-resolved-value%'"
             ).fetchone()[0]
             == 0
         )
@@ -147,7 +148,7 @@ def test_keychain_write_uses_prompt_without_secret_in_process_arguments(monkeypa
         calls.append((cmd, value))
 
     monkeypatch.setattr("vault.env._run_security_password_prompt", fake_prompt)
-    secret = "super-secret-value"
+    secret = "example-keychain-value"
 
     set_keychain_password("test-service", "test-account", secret, comment="test")
 
