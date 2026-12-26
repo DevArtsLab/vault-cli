@@ -1,228 +1,89 @@
-# Vault — Secure File Encryption CLI
+# Vault — Secure Secrets Runner & Encryption CLI
 
-A lightweight, command-line tool for encrypting and decrypting files with password-based security. Built with industry-standard cryptography, powered by OpenSSL and the Python `cryptography` library.
+The lab's unified Python client for secrets management, environment resolution, git-crypt key lifecycle, and file encryption.
+
+Part of the DevArts Lab `vault` architecture. Integrates with macOS Keychain (`<org>-<scope>` and `<org>-git-crypt` services) and SQLite audit tracking.
 
 ## Features
 
-- 🔐 **AES Encryption**: Uses Fernet (symmetric encryption) with 128-bit keys
-- 🔑 **Secure Key Derivation**: PBKDF2 with SHA256 (480,000 iterations)
-- 🛡️ **Security Scanning**: Semgrep Guardian continuously scans for vulnerabilities
-- 🧹 **Auto Cleanup**: Stop hooks automatically remove temporary files on exit
-- ⚡ **Simple CLI**: Intuitive command-line interface with password prompts
-- ✅ **Cross-platform**: Works on macOS, Linux, and Windows
-
-## Requirements
-
-- Python 3.9+
-- OpenSSL (installed via Homebrew or system package manager)
-- pkg-config (for locating OpenSSL)
+- 🔐 **File Encryption**: Fernet (AES-128-CBC) with PBKDF2-SHA256 key derivation (480,000 iterations).
+- 🚀 **Environment Runner (`envrun`)**: Resolves `keychain://<service>/<account>` and `op://` references, then executes target commands.
+- 🔑 **Git-Crypt Keychain Sync (`gitcrypt`)**: Stores and loads `.git-crypt.key` files directly to/from macOS Keychain and unlocks repositories.
+- 📊 **Audit & Sync (`track`)**: Audits secret resolution history and tracks keyed HMAC-SHA256 value digests in `<store>/vault.db`.
 
 ## Installation
 
-### Prerequisites
-
 ```bash
-# macOS with Homebrew
-brew install pkgconf openssl
-
-# Ubuntu/Debian
-sudo apt-get install libssl-dev pkg-config
-
-# Fedora/RHEL
-sudo dnf install openssl-devel pkgconf
+cd ~/projects/devartslab/vault-cli
+make install
 ```
 
-### Install Vault
+## Workspace Configuration
 
-```bash
-# Clone or navigate to the project
-cd /path/to/vault
-
-# Install in development mode
-pip install -e .
-
-# Verify installation
-vault --help
-```
+`vault-cli` resolves the workspace through the nearest `.workspace.json` and requires `<store>/vault.conf`.
+The config must define `VAULT_ORG`; missing or malformed config fails closed instead of falling back to another org namespace.
+Tracking digests use a random HMAC key stored in macOS Keychain at `<org>-tracking/value-hmac-key`.
 
 ## Usage
 
-### Encrypt a File
+### 1. File Encryption & Decryption
+
+Encrypt and decrypt arbitrary files using password-derived keys:
 
 ```bash
-vault encrypt path/to/file.txt
+# Encrypt file
+vault encrypt path/to/file.txt --password "my-secure-password"
 
-# Enter password when prompted (twice for confirmation)
-# Output: path/to/file.txt.encrypted
+# Decrypt file
+vault decrypt path/to/file.txt.encrypted --password "my-secure-password" -o restored.txt
 ```
 
-Or provide password directly:
+### 2. Environment Runner (`vault envrun`)
+
+Resolves `keychain://` and `op://` references in template files (`.env.tpl`, `.env.local`) and runs a process:
 
 ```bash
-vault encrypt myfile.txt --password "my-secure-password"
+vault envrun path/to/secrets.env.tpl -- npm run dev
+vault envrun path/to/.env.local -- python app.py
 ```
 
-### Decrypt a File
+### 3. Git-Crypt Key Management (`vault gitcrypt`)
+
+Store symmetric keys into macOS Keychain and unlock repositories without manually passing files around:
 
 ```bash
-vault decrypt path/to/file.txt.encrypted
+# Store an existing key into Keychain (<org>-git-crypt service)
+vault gitcrypt store <repo-slug> --key-file path/to/<repo>.git-crypt.key
 
-# Enter password when prompted
-# Output: path/to/file.txt
+# Unlock a repository using its stored Keychain key
+vault gitcrypt unlock <repo-slug> --repo-dir path/to/repo
+
+# Load key back to disk
+vault gitcrypt load <repo-slug> --out-file path/to/output.key
+
+# List stored git-crypt keys
+vault gitcrypt list
 ```
 
-Specify custom output path:
+### 4. Secret Tracking & Audit (`vault track`)
+
+Inspect and maintain the `<store>/vault.db` SQLite registry:
 
 ```bash
-vault decrypt path/to/file.txt.encrypted --password "my-secure-password" --output restored.txt
+# Initialize database tables
+vault track init
+
+# Sync secret references from workspace config/
+vault track sync
+
+# View recent secret resolution audit log
+vault track audit --limit 20
 ```
 
-## How It Works
-
-### Encryption Process
-
-1. Generate a random 16-byte salt
-2. Derive a 256-bit key from the password using PBKDF2-SHA256 (480,000 iterations)
-3. Encrypt the file using AES via Fernet
-4. Prepend the salt to the ciphertext
-5. Write the combined data to a `.encrypted` file
-
-### Decryption Process
-
-1. Read the `.encrypted` file and extract the salt (first 16 bytes)
-2. Derive the key using the same password and salt
-3. Decrypt the remaining ciphertext using Fernet
-4. Write the plaintext to the output file
-
-## Security Considerations
-
-### Strengths
-
-- ✅ **PBKDF2 iteration count**: 480,000 iterations resists brute-force attacks
-- ✅ **Fernet**: Uses AES-128 in CBC mode with HMAC authentication
-- ✅ **Random salt**: Unique salt per file prevents rainbow table attacks
-- ✅ **Secure key derivation**: SHA256 hashing with cryptographic salt
-
-### Best Practices
-
-- Use strong, unique passwords (16+ characters with mixed case, numbers, symbols)
-- Store encrypted files in secure locations (cloud backups, encrypted drives)
-- Never share unencrypted plaintext after encryption
-- Test decryption before deleting original files
-- Regularly backup your `.encrypted` files
-
-### Limitations
-
-- ⚠️ Password strength depends on user input
-- ⚠️ Does not provide digital signatures (cannot verify file integrity without decryption)
-- ⚠️ Plaintext filename is visible in the `.encrypted` filename
-
-## Examples
-
-### Example 1: Encrypt a Document
+## Verification
 
 ```bash
-$ vault encrypt important_doc.pdf
-
-Password: ••••••••••••••••
-Confirm password: ••••••••••••••••
-✓ Encrypted: important_doc.pdf.encrypted
-
-$ rm important_doc.pdf  # Safe to delete original
+make install
+make check
+make test
 ```
-
-### Example 2: Share and Decrypt
-
-```bash
-# Recipient receives important_doc.pdf.encrypted
-$ vault decrypt important_doc.pdf.encrypted
-
-Password: ••••••••••••••••
-✓ Decrypted: important_doc.pdf
-```
-
-### Example 3: Batch Encryption (Manual Loop)
-
-```bash
-for file in *.txt; do
-  vault encrypt "$file" --password "batch-password"
-done
-```
-
-## Project Structure
-
-```
-vault/
-├── __init__.py          # Package initialization
-├── crypto.py            # Encryption/decryption logic
-└── cli.py               # Command-line interface
-.claude/
-├── hooks.toml           # Auto-cleanup stop hooks
-pyproject.toml           # Project metadata and dependencies
-README.md                # This file
-```
-
-## Development
-
-### Run Tests
-
-```bash
-# Create a test file
-echo "Secret content" > test.txt
-
-# Encrypt and decrypt
-vault encrypt test.txt --password "test123"
-vault decrypt test.txt.encrypted --password "test123" --output test_decrypted.txt
-
-# Verify
-cat test_decrypted.txt
-# Output: Secret content
-```
-
-### Code Quality
-
-- **Semgrep Guardian**: Continuously scans for security vulnerabilities
-- **Stop Hooks**: Auto-cleanup of temporary files and cache
-- **Type Hints**: Type annotations throughout the codebase
-
-## Troubleshooting
-
-### "Decryption failed. Wrong password?"
-
-- Verify you're using the correct password
-- Ensure the `.encrypted` file wasn't corrupted
-- Try decrypting on the same system where you encrypted
-
-### "Could not find openssl via pkg-config"
-
-```bash
-# Set OPENSSL_DIR manually
-export OPENSSL_DIR=$(brew --prefix openssl)
-
-# Then try again
-vault encrypt myfile.txt --password "secret"
-```
-
-### "ImportError: cannot import name 'PBKDF2'"
-
-Ensure cryptography is installed:
-
-```bash
-pip install cryptography>=41.0.0
-```
-
-## License
-
-MIT
-
-## Contributing
-
-Contributions welcome! Please ensure:
-
-- Code passes Semgrep security scanning
-- Functions have type hints
-- Error messages are user-friendly
-
-## Author
-
-- Built with Claude Code · [Learn more](https://claude.com/claude-code) @ DevArts Lab .·•° [devartslab.com](https://devartslab.com)

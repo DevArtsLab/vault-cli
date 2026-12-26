@@ -6,7 +6,7 @@ build-backend = "setuptools.build_meta"
 name = "vault"
 version = "0.1.0"
 description = "Secure file encryption CLI"
-requires-python = ">=3.9"
+requires-python = ">=3.12"
 dependencies = [
     "cryptography>=41.0.0",
     "click>=8.0.0",
@@ -21,5 +21,18 @@ find = {}
 
 [dependency-groups]
 dev = [
-    "black>=25.11.0",
+    "mypy>=1.10",
+    "pytest>=8.0",
+    "ruff==0.17.6",
 ]
+
+[tool.ruff]
+target-version = "py312"
+line-length = 100
+
+[tool.ruff.lint]
+select = ["E", "F", "I", "UP", "B", "SIM"]
+ignore = ["E501"]
+
+[tool.pytest.ini_options]
+testpaths = ["tests"]
