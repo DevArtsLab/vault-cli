@@ -1,5 +1,5 @@
 .PHONY: check
 
 check:
-	python -m black --check vault
-	python -m compileall -q vault
+	uv run python -m black --check vault
+	uv run python -m compileall -q vault
