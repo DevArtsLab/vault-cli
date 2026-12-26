@@ -25,12 +25,37 @@ def _expand_path(value: str) -> Path:
 
 def _load_workspace_marker(marker_path: Path) -> dict:
     try:
+        stat = marker_path.stat()
+    except OSError as exc:
+        raise WorkspaceConfigError(f"Malformed workspace marker {marker_path}: {exc}") from exc
+    if hasattr(os, "getuid") and (
+        stat.st_uid != os.getuid() or marker_path.parent.stat().st_uid != os.getuid()
+    ):
+        raise WorkspaceConfigError(
+            f"Untrusted workspace marker {marker_path}: not owned by current user"
+        )
+    try:
         data = json.loads(marker_path.read_text(encoding="utf-8"))
     except (OSError, UnicodeDecodeError, json.JSONDecodeError) as exc:
         raise WorkspaceConfigError(f"Malformed workspace marker {marker_path}: {exc}") from exc
     if not isinstance(data, dict):
         raise WorkspaceConfigError(f"Malformed workspace marker {marker_path}: expected object")
     return data
+
+
+def _validate_dir_name(value: object, field: str) -> str:
+    separators = {sep for sep in (os.sep, os.altsep) if sep}
+    if (
+        not isinstance(value, str)
+        or not value
+        or value in (".", "..")
+        or Path(value).is_absolute()
+        or any(sep in value for sep in separators)
+    ):
+        raise WorkspaceConfigError(
+            f"Malformed .workspace.json: {field} must be a non-empty directory name"
+        )
+    return value
 
 
 def _load_vault_conf(vault_conf: Path) -> dict[str, str]:
@@ -71,16 +96,14 @@ def find_workspace(start_path: Path | None = None) -> WorkspaceConfig | None:
         return None
 
     data = _load_workspace_marker(workspace_root / ".workspace.json")
-    store_name = data.get("store", "config")
-    env_name = data.get("env", "env")
-    if not isinstance(store_name, str) or not store_name:
-        raise WorkspaceConfigError("Malformed .workspace.json: store must be a non-empty string")
-    if not isinstance(env_name, str) or not env_name or "/" in env_name:
-        raise WorkspaceConfigError(
-            "Malformed .workspace.json: env must be a non-empty directory name"
-        )
+    store_name = _validate_dir_name(data.get("store", "config"), "store")
+    env_name = _validate_dir_name(data.get("env", "env"), "env")
 
     store_dir = workspace_root / store_name
+    if workspace_root not in store_dir.resolve().parents:
+        raise WorkspaceConfigError(
+            "Malformed .workspace.json: store must resolve inside the workspace root"
+        )
     vault_conf = store_dir / "vault.conf"
     conf_vars = _load_vault_conf(vault_conf)
 

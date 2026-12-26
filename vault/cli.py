@@ -16,7 +16,7 @@ logging.basicConfig(
 )
 
 app = typer.Typer(
-    help="Vault CLI — secure file encryption, Keychain secret runner, and git-crypt management",
+    help="Vault CLI: secure file encryption, Keychain secret runner, and git-crypt management",
     no_args_is_help=True,
 )
 
