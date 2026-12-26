@@ -87,12 +87,17 @@ def set_keychain_password(
 
 def read_op_reference(ref: str) -> str:
     parts = ref[len("op://") :].split("/")
-    if len(parts) < 3 or any(not _is_safe_arg(part) for part in parts):
+    if len(parts) < 3:
         raise ValueError(f"Malformed 1Password ref: {ref}")
+    try:
+        safe_parts = [_checked_arg(part, "1Password ref segment") for part in parts]
+    except ValueError as exc:
+        raise ValueError(f"Malformed 1Password ref: {ref}") from exc
+    safe_ref = "op://" + "/".join(safe_parts)
 
-    proc = subprocess.run(["op", "read", ref], text=True, capture_output=True, check=False)
+    proc = subprocess.run(["op", "read", safe_ref], text=True, capture_output=True, check=False)
     if proc.returncode != 0:
-        raise RuntimeError(f"1Password CLI could not read ref: {ref}")
+        raise RuntimeError(f"1Password CLI could not read ref: {safe_ref}")
     return proc.stdout.rstrip("\r\n")
 
 
