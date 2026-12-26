@@ -8,6 +8,7 @@ import pytest
 from vault.env import (
     KeychainError,
     _run_security_password_prompt,
+    get_keychain_password,
     parse_env_file,
     set_keychain_password,
 )
@@ -110,6 +111,68 @@ def test_op_ref_requires_op_binary(monkeypatch, tmp_path):
 )
 def test_malformed_secret_refs_fail(monkeypatch, tmp_path, ref):
     monkeypatch.setattr("vault.env.shutil.which", lambda _cmd: "/usr/local/bin/op")
+    tpl = tmp_path / "secrets.env.tpl"
+    tpl.write_text(f"API_KEY={ref}\n", encoding="utf-8")
+
+    with pytest.raises(ValueError, match="Malformed"):
+        parse_env_file(tpl)
+
+
+@pytest.mark.parametrize(
+    "service,account",
+    [
+        ("-s", "test-account"),
+        ("test-service", "-a"),
+        ("test\x01service", "test-account"),
+        ("test-service", "bad\x7faccount"),
+    ],
+)
+def test_get_keychain_password_rejects_unsafe_args(monkeypatch, service, account):
+    def fake_run(cmd, **_kwargs):
+        raise AssertionError("subprocess.run should not be called")
+
+    monkeypatch.setattr("vault.env.subprocess.run", fake_run)
+
+    with pytest.raises(ValueError, match="Unsafe"):
+        get_keychain_password(service, account)
+
+
+def test_set_keychain_password_rejects_unsafe_args(monkeypatch):
+    def fake_prompt(cmd, value):
+        raise AssertionError("security prompt should not run")
+
+    monkeypatch.setattr("vault.env._run_security_password_prompt", fake_prompt)
+
+    with pytest.raises(ValueError, match="Unsafe keychain service"):
+        set_keychain_password("-s", "test-account", "example-value")
+
+
+def test_keychain_ref_rejects_option_like_account(monkeypatch, tmp_path):
+    def fake_run(cmd, **_kwargs):
+        raise AssertionError("subprocess.run should not be called")
+
+    monkeypatch.setattr("vault.env.subprocess.run", fake_run)
+    tpl = tmp_path / "secrets.env.tpl"
+    tpl.write_text("API_KEY=keychain://test-service/-w\n", encoding="utf-8")
+
+    with pytest.raises(ValueError, match="Unsafe keychain account"):
+        parse_env_file(tpl)
+
+
+@pytest.mark.parametrize(
+    "ref",
+    [
+        "op://vault/-flag/field",
+        "op://vault/item/-f",
+        "op://vault/bad\x01item/field",
+    ],
+)
+def test_op_ref_rejects_unsafe_parts(monkeypatch, tmp_path, ref):
+    def fake_run(cmd, **_kwargs):
+        raise AssertionError("subprocess.run should not be called")
+
+    monkeypatch.setattr("vault.env.shutil.which", lambda _cmd: "/usr/local/bin/op")
+    monkeypatch.setattr("vault.env.subprocess.run", fake_run)
     tpl = tmp_path / "secrets.env.tpl"
     tpl.write_text(f"API_KEY={ref}\n", encoding="utf-8")
 
