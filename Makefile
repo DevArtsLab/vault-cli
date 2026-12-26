@@ -4,12 +4,12 @@ install:
 	uv sync
 
 check:
-	.venv/bin/ruff check vault tests
-	.venv/bin/ruff format --check vault tests
-	.venv/bin/python -m compileall -q vault tests
-	.venv/bin/mypy vault
+	uv run ruff check vault tests
+	uv run ruff format --check vault tests
+	uv run python -m compileall -q vault tests
+	uv run mypy vault
 
 test:
-	.venv/bin/python -m pytest
+	uv run python -m pytest
 
 validate: check test
