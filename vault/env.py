@@ -14,7 +14,22 @@ class KeychainError(Exception):
     pass
 
 
+_ARG_CONTROL_CHARS = re.compile(r"[\x00-\x1f\x7f]")
+
+
+def _is_safe_arg(value: str) -> bool:
+    return bool(value) and not value.startswith("-") and not _ARG_CONTROL_CHARS.search(value)
+
+
+def _checked_arg(value: str, what: str) -> str:
+    if not _is_safe_arg(value):
+        raise ValueError(f"Unsafe {what} for CLI use: {value!r}")
+    return value
+
+
 def get_keychain_password(service: str, account: str) -> str:
+    service = _checked_arg(service, "keychain service")
+    account = _checked_arg(account, "keychain account")
     cmd = ["security", "find-generic-password", "-s", service, "-a", account, "-w"]
     proc = subprocess.run(cmd, text=True, capture_output=True, check=False)
     if proc.returncode != 0:
@@ -53,6 +68,8 @@ def _run_security_password_prompt(cmd: list[str], value: str, timeout: float = 1
 def set_keychain_password(
     service: str, account: str, value: str, comment: str = "vault key"
 ) -> None:
+    service = _checked_arg(service, "keychain service")
+    account = _checked_arg(account, "keychain account")
     cmd = [
         "security",
         "add-generic-password",
@@ -70,7 +87,7 @@ def set_keychain_password(
 
 def read_op_reference(ref: str) -> str:
     parts = ref[len("op://") :].split("/")
-    if len(parts) < 3 or any(not part for part in parts[:3]):
+    if len(parts) < 3 or any(not _is_safe_arg(part) for part in parts):
         raise ValueError(f"Malformed 1Password ref: {ref}")
 
     proc = subprocess.run(["op", "read", ref], text=True, capture_output=True, check=False)

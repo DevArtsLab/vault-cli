@@ -173,7 +173,7 @@ def sync_tracking(ws: WorkspaceConfig) -> int:
                 svc, acct = rest.split("/", 1)
                 try:
                     val = get_keychain_password(svc, acct)
-                except KeychainError:
+                except (KeychainError, ValueError):
                     continue
                 val_hash = value_digest(val, hmac_key)
                 cur.execute(
