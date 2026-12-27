@@ -14,8 +14,8 @@ Part of the DevArts Lab `vault` architecture. Integrates with macOS Keychain (`<
 ## Installation
 
 ```bash
-cd ~/projects/devartslab/vault-cli
-make install
+cd <workspace>/vault-cli   # sibling of the repos it serves
+make install               # uv tool install --reinstall . -> vault on PATH
 ```
 
 ## Workspace Configuration

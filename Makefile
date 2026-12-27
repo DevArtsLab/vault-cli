@@ -1,7 +1,7 @@
 .PHONY: install check test validate clean
 
 install:
-	uv sync
+	uv tool install --reinstall .
 
 check:
 	uv run ruff check vault tests
