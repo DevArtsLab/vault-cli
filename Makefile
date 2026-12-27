@@ -1,4 +1,4 @@
-.PHONY: install check test validate
+.PHONY: install check test validate clean
 
 install:
 	uv sync
@@ -13,3 +13,7 @@ test:
 	uv run python -m pytest
 
 validate: check test
+
+clean:
+	find /tmp -name 'vault-temp-*' -type f -delete 2>/dev/null; true
+	find . -name '__pycache__' -type d -exec rm -rf {} + 2>/dev/null; true
