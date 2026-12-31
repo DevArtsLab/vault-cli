@@ -104,6 +104,11 @@ def read_op_reference(ref: str) -> str:
 def resolve_ref(
     ref: str, ws: WorkspaceConfig | None = None, tpl_path: str = "", key_name: str = ""
 ) -> str:
+    for token in ("__ORG_NAME__", "__LAB_NAME__"):
+        if token in ref:
+            if ws is None or not ws.vault_org:
+                raise ValueError(f"ref uses {token} but no workspace is configured: {ref}")
+            ref = ref.replace(token, ws.vault_org)
     if ref.startswith("keychain://"):
         rest = ref[len("keychain://") :]
         if "/" not in rest:
