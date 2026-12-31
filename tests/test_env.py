@@ -204,6 +204,51 @@ def test_resolution_audit_records_ref_without_value(monkeypatch, tmp_path):
         )
 
 
+def test_org_tokens_substitute_workspace_org(monkeypatch, tmp_path):
+    calls = []
+
+    def fake_run(cmd, **_kwargs):
+        calls.append(cmd)
+        return completed(cmd, stdout="example-resolved-value\n")
+
+    monkeypatch.setattr("vault.env.subprocess.run", fake_run)
+    ws = SimpleNamespace(vault_org="testorg", vault_db=tmp_path / "missing.db")
+    tpl = tmp_path / "secrets.env.tpl"
+    tpl.write_text(
+        "API_KEY=keychain://__ORG_NAME__-service/__LAB_NAME__-account\n",
+        encoding="utf-8",
+    )
+
+    assert parse_env_file(tpl, ws=ws) == {"API_KEY": "example-resolved-value"}
+    assert calls[0] == [
+        "security",
+        "find-generic-password",
+        "-s",
+        "testorg-service",
+        "-a",
+        "testorg-account",
+        "-w",
+    ]
+
+
+@pytest.mark.parametrize("token", ["__ORG_NAME__", "__LAB_NAME__"])
+def test_org_tokens_require_workspace(tmp_path, token):
+    tpl = tmp_path / "secrets.env.tpl"
+    tpl.write_text(f"API_KEY=keychain://{token}-service/test-account\n", encoding="utf-8")
+
+    with pytest.raises(ValueError, match="no workspace is configured"):
+        parse_env_file(tpl)
+
+
+def test_org_tokens_require_non_empty_workspace_org(tmp_path):
+    ws = SimpleNamespace(vault_org="", vault_db=tmp_path / "missing.db")
+    tpl = tmp_path / "secrets.env.tpl"
+    tpl.write_text("API_KEY=op://__ORG_NAME__/item/field\n", encoding="utf-8")
+
+    with pytest.raises(ValueError, match="no workspace is configured"):
+        parse_env_file(tpl, ws=ws)
+
+
 def test_keychain_write_uses_prompt_without_secret_in_process_arguments(monkeypatch):
     calls = []
 
